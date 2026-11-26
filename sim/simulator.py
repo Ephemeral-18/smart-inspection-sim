@@ -1,9 +1,11 @@
-"""机器人仿真核心 v3：原地转向与四方向射线测距传感器。
+"""机器人仿真核心 v4：巡检轮次判定（离开起点后再返回记一轮）。
 
-嵌入式方向（A）每日提交版本 2026-11-14。
-在 v2 平移与碰撞的基础上补充 left/right 原地转向 90°，
-并用 _ray 沿朝向逐步探测最近障碍/边界，替换占位传感器。
+嵌入式方向（A）每日提交版本 2026-11-15。
+在 v3 转向与传感器的基础上，把有效平移接入 _apply_patrol：
+落到巡检点打卡；离开起点后再有效返回即完成一轮并记时间戳。
 """
+
+import datetime as _dt
 
 from .world import ROBOT_INITIAL_HEADING, WorldMap
 
@@ -143,6 +145,34 @@ class Simulator:
                 return float(distance)
         return float(_SENSOR_MAX)
 
+    def _apply_patrol(self, position):
+        """按一次有效平移的结果更新巡检进度，返回本步日志文案。
+
+        仅位置发生变化的平移参与判定：落到巡检点 → 打卡；
+        回到起点且此前已离开 → 完成一轮；离开起点 → 标记尝试进行中；
+        原地转向不进入本逻辑。
+        """
+        msg = f"step to ({position[0]},{position[1]})"
+        if position in self.world.patrol_points and position not in self._visited_points:
+            self._visited_points.add(position)
+            msg += (f"; checkpoint {len(self._visited_points)}/"
+                    f"{len(self.world.patrol_points)}")
+        if position == self.world.robot_start:
+            if self._left_start:
+                self._patrol_rounds += 1
+                self._records.append({
+                    "round": self._patrol_rounds,
+                    "completed_at": _dt.datetime.now().astimezone().isoformat(
+                        timespec="milliseconds"
+                    ),
+                })
+                self._left_start = False
+                msg += f"; round {self._patrol_rounds} completed"
+            return msg
+        # 成功离开起点，标记本轮尝试进行中
+        self._left_start = True
+        return msg
+
     def _cmd_start(self, _param):
         self._state = RUNNING
         self._log = "started"
@@ -184,7 +214,7 @@ class Simulator:
                 return CommandResult(False, self._log)
             self._position = target
             self._state = RUNNING
-            self._log = f"step to ({target[0]},{target[1]})"
+            self._log = self._apply_patrol(target)
             return CommandResult(True, self._log)
 
         self._log = f"unknown dir: {direction}"
