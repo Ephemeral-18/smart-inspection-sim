@@ -112,6 +112,22 @@ body {
   color: var(--muted);
 }
 
+.anomaly-badge {
+  display: inline-block;
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #22c55e;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.anomaly-badge.alert {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.08);
+}
+
 .log {
   margin: 12px 0 0;
   font-size: 13px;
