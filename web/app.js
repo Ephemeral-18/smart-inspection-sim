@@ -1,4 +1,4 @@
-/* Web 智能巡检机器人仿真系统 - 前端逻辑 v1（状态轮询与指令发送） */
+/* Web 智能巡检机器人仿真系统 - 前端逻辑（仅渲染与发指令，不含业务规则） */
 
 const CELL = 32;
 
@@ -67,7 +67,20 @@ function renderState() {
     .map(([k, v]) => `<li><span>${k}</span><strong>${v}</strong></li>`)
     .join("");
   document.getElementById("log-line").textContent = stateData.log;
+  renderAnomaly();
   renderPatrol();
+}
+
+function renderAnomaly() {
+  const badge = document.getElementById("anomaly-badge");
+  if (!badge) return;
+  const sensors = stateData.sensors || {};
+  const abnormal = sensors.anomaly_label === "anomaly";
+  const prob = typeof sensors.anomaly_prob === "number"
+    ? sensors.anomaly_prob.toFixed(2)
+    : "0.00";
+  badge.textContent = `异常检测：${abnormal ? "异常" : "正常"}（p=${prob}）`;
+  badge.classList.toggle("alert", abnormal);
 }
 
 function renderPatrol() {
@@ -196,11 +209,12 @@ function drawRobot(robot) {
   const cx = robot.x * CELL + CELL / 2;
   const cy = robot.y * CELL + CELL / 2;
 
-  ctx.fillStyle = "#38bdf8";
+  const abnormal = (stateData.sensors || {}).anomaly_label === "anomaly";
+  ctx.fillStyle = abnormal ? "#f87171" : "#38bdf8";
   ctx.fillRect(robot.x * CELL + 5, robot.y * CELL + 5, CELL - 10, CELL - 10);
 
   const rad = (robot.heading * Math.PI) / 180;
-  ctx.strokeStyle = "#0284c7";
+  ctx.strokeStyle = abnormal ? "#b91c1c" : "#0284c7";
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(cx, cy);
