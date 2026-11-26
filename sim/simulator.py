@@ -1,7 +1,8 @@
-"""机器人仿真核心 v1：状态机骨架与 START/STOP/RESET。
+"""机器人仿真核心 v2：MOVE 前进/后退与碰撞拒绝。
 
-嵌入式方向（A）每日提交版本 2026-11-12。
-后续提交逐步补充 MOVE、传感器、巡检轮次与自动巡检。
+嵌入式方向（A）每日提交版本 2026-11-13。
+在 v1 状态机骨架上补充平移指令：目标格越界或为障碍时拒绝移动，
+位置不变并置 COLLISION。转向与传感器、巡检逻辑在后续版本补充。
 """
 
 from .world import ROBOT_INITIAL_HEADING, WorldMap
@@ -56,12 +57,13 @@ class Simulator:
         self._reset_robot()
 
     def handle_command(self, cmd, param=None):
-        """处理一条指令（当前支持 START/STOP/RESET，其余后续版本补充）。"""
+        """处理一条指令（当前支持 START/STOP/RESET/MOVE）。"""
         cmd = (cmd or "").upper()
         handlers = {
             "START": self._cmd_start,
             "STOP": self._cmd_stop,
             "RESET": self._cmd_reset,
+            "MOVE": self._cmd_move,
         }
         handler = handlers.get(cmd)
         if handler is None:
@@ -117,7 +119,7 @@ class Simulator:
             self._detector.reset()
 
     def _sensors(self):
-        # 占位实现：射线测距在后续版本补充
+        # 占位实现：射线测距在下一版本补充
         return {
             "front": 10.0,
             "left": 10.0,
@@ -142,3 +144,28 @@ class Simulator:
         self._reset_robot()
         self._log = "reset"
         return CommandResult(True, self._log)
+
+    def _cmd_move(self, param):
+        if self._state == PAUSED:
+            self._log = "move rejected: paused"
+            return CommandResult(False, self._log)
+
+        direction = str(param.get("dir", "")).lower()
+
+        if direction in ("forward", "back"):
+            dx, dy = _HEADING_VECTORS[self._heading]
+            if direction == "back":
+                dx, dy = -dx, -dy
+            target = (self._position[0] + dx, self._position[1] + dy)
+            if not self.world.is_traversable(target):
+                self._state = COLLISION
+                reason = "out of bounds" if not self.world.in_bounds(target) else "obstacle ahead"
+                self._log = f"move {direction} to {target} rejected: {reason}"
+                return CommandResult(False, self._log)
+            self._position = target
+            self._state = RUNNING
+            self._log = f"step to ({target[0]},{target[1]})"
+            return CommandResult(True, self._log)
+
+        self._log = f"unknown dir: {direction}"
+        return CommandResult(False, self._log)
