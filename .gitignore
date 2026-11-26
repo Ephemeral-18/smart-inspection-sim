@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# 编辑器与本地工具
+.zwork/
+.vscode/
+.idea/
+.DS_Store
+
+# 本机快捷方式与临时文件
+*.url
+*.log
