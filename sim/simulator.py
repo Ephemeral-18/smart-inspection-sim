@@ -1,8 +1,8 @@
-"""机器人仿真核心 v5：BFS 最短路搜索。
+"""机器人仿真核心 v6：贪心最近邻巡逻路线与 PLAN 指令。
 
-嵌入式方向（A）每日提交版本 2026-11-16。
-在 v4 巡检轮次的基础上新增 _bfs_path：返回 src（不含）到 dst（含）
-的格序列，不可达返回 None，作为自动巡检的底层搜索。
+嵌入式方向（A）每日提交版本 2026-11-17。
+在 v5 BFS 的基础上新增 _build_patrol_route：依次访问全部可达巡检点
+并返回起点；PLAN 触发自动巡检（自动行走逻辑下一版本补充）。
 """
 
 import datetime as _dt
@@ -60,13 +60,14 @@ class Simulator:
         self._reset_robot()
 
     def handle_command(self, cmd, param=None):
-        """处理一条指令（当前支持 START/STOP/RESET/MOVE）。"""
+        """处理一条指令（当前支持 START/STOP/RESET/MOVE/PLAN）。"""
         cmd = (cmd or "").upper()
         handlers = {
             "START": self._cmd_start,
             "STOP": self._cmd_stop,
             "RESET": self._cmd_reset,
             "MOVE": self._cmd_move,
+            "PLAN": self._cmd_plan,
         }
         handler = handlers.get(cmd)
         if handler is None:
@@ -168,6 +169,31 @@ class Simulator:
                 queue.append(nxt)
         return None
 
+    def _build_patrol_route(self):
+        """贪心最近邻 + BFS：依次访问全部可达巡检点，最后回到起点。"""
+        current = self._position
+        remaining = [p for p in self.world.patrol_points
+                     if self.world.is_traversable(p)]
+        route = []
+        while remaining:
+            best_path = None
+            best_target = None
+            for candidate in remaining:
+                path = self._bfs_path(current, candidate)
+                if path is not None and (best_path is None or len(path) < len(best_path)):
+                    best_path = path
+                    best_target = candidate
+            if best_path is None:
+                break  # 剩余巡检点均不可达，放弃
+            route.extend(best_path)
+            current = best_target
+            remaining.remove(best_target)
+        if current != self.world.robot_start:
+            tail = self._bfs_path(current, self.world.robot_start)
+            if tail:
+                route.extend(tail)
+        return route
+
     def _apply_patrol(self, position):
         """按一次有效平移的结果更新巡检进度，返回本步日志文案。
 
@@ -211,9 +237,31 @@ class Simulator:
         self._log = "reset"
         return CommandResult(True, self._log)
 
+    def _cmd_plan(self, _param):
+        """PLAN：规划并开始自动巡检（依次访问全部巡检点后返回起点）。"""
+        if self._auto_active:
+            self._log = "plan rejected: auto patrol already running"
+            return CommandResult(False, self._log)
+        route = self._build_patrol_route()
+        if not route:
+            self._log = "plan failed: no reachable patrol points"
+            return CommandResult(False, self._log)
+        self._auto_route = route
+        self._auto_cursor = 0
+        self._auto_active = True
+        self._auto_purpose = "auto patrol"
+        self._state = RUNNING
+        self._log = (f"auto patrol started: {len(route)} steps, "
+                     f"{len(self.world.patrol_points)} checkpoints")
+        return CommandResult(True, self._log)
+
     def _cmd_move(self, param):
         if self._state == PAUSED:
             self._log = "move rejected: paused"
+            return CommandResult(False, self._log)
+
+        if self._auto_active:
+            self._log = "move rejected: auto patrol in progress"
             return CommandResult(False, self._log)
 
         direction = str(param.get("dir", "")).lower()
