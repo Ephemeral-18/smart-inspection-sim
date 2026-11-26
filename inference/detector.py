@@ -1,7 +1,19 @@
-"""异常检测推理 v2：输入校验与碰撞事件语义。
+"""异常检测推理：吃传感器读数窗口，输出 (anomaly_prob, anomaly_label)。
 
-深度学习方向（B）每日提交版本 2026-11-13。
-在 v1 公式的基础上补充帧长度校验；完整契约文档字符串在下一版本补全。
+输入窗口与 docs/contract.md 第 3 节契约一致：
+每帧为 [front, left, right, back, touch] 五个数值（touch 用 0/1 表示），
+窗口长度 WINDOW_SIZE = 10，即最近 10 帧传感器读数。
+
+当前版本为规则基线（rule-v0.1）：
+- 窗口内碰撞事件（第 5 位 touch=1，由 sim 在指令被碰撞拒绝时置 1）
+  的帧数越多，异常概率越高；
+  prob = min(0.99, 碰撞帧数 * 0.25)；
+- prob >= 0.5（即 10 帧内碰撞 2 次及以上）判定为 anomaly。
+
+升级路径（无需改动 sim / api）：
+把 update() 内部换成训练好的 PyTorch 模型推理即可——
+输入仍是这个 (10, 5) 的窗口张量，输出仍是 (prob, label)，
+接口与契约字段保持不变，详见 docs/model.md。
 """
 
 from collections import deque
