@@ -1,8 +1,6 @@
-"""inference 异常检测模块单元测试（第一部分：窗口与阈值行为）。
+"""inference 异常检测模块单元测试（纯规则基线，不依赖 sim / api）。"""
 
-深度学习方向（B）每日提交版本 2026-11-15。
-重置、边界与非法输入用例在下一版本补充。
-"""
+import pytest
 
 from inference.detector import ANOMALY_THRESHOLD, WINDOW_SIZE, AnomalyDetector
 
@@ -43,3 +41,37 @@ def test_window_slides_back_to_normal():
         prob, label = detector.update(FRAME_NORMAL)
     assert prob == 0.0
     assert label == "normal"
+
+
+def test_window_length_is_bounded():
+    """窗口超过 N 帧后旧的碰撞帧自动滑出。"""
+    detector = AnomalyDetector()
+    detector.update(FRAME_TOUCH)
+    for _ in range(WINDOW_SIZE):
+        prob, label = detector.update(FRAME_NORMAL)
+    assert label == "normal"
+
+
+def test_reset_clears_window():
+    detector = AnomalyDetector()
+    detector.update(FRAME_TOUCH)
+    detector.update(FRAME_TOUCH)
+    detector.reset()
+    prob, label = detector.update(FRAME_NORMAL)
+    assert prob == 0.0
+    assert label == "normal"
+
+
+def test_front_distance_below_one_without_touch_flag_is_normal():
+    """契约里 touch 才是碰撞标志：距离近但 touch=0 不计碰撞。"""
+    detector = AnomalyDetector()
+    frame = [0.5, 2.0, 2.0, 2.0, 0.0]
+    prob, label = detector.update(frame)
+    assert prob == 0.0
+    assert label == "normal"
+
+
+def test_rejects_wrong_frame_length():
+    detector = AnomalyDetector()
+    with pytest.raises(ValueError):
+        detector.update([1.0, 2.0, 3.0])
