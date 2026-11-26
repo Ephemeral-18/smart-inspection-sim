@@ -1,7 +1,7 @@
-"""异常检测推理 v1：滑动窗口与概率公式。
+"""异常检测推理 v2：输入校验与碰撞事件语义。
 
-深度学习方向（B）每日提交版本 2026-11-12。
-本版实现窗口维护与 (prob, label) 输出；输入校验与完整文档在后续版本补全。
+深度学习方向（B）每日提交版本 2026-11-13。
+在 v1 公式的基础上补充帧长度校验；完整契约文档字符串在下一版本补全。
 """
 
 from collections import deque
@@ -34,7 +34,16 @@ class AnomalyDetector:
         self._window.clear()
 
     def update(self, frame):
-        """输入一帧读数，返回 (anomaly_prob, anomaly_label)。"""
+        """输入一帧读数，返回 (anomaly_prob, anomaly_label)。
+
+        frame: [front, left, right, back, touch]，第 5 位为碰撞事件
+        标志（1.0 = 本次指令发生碰撞，0.0 = 正常），由 sim 填入。
+        """
+        if len(frame) != FRAME_FIELDS:
+            raise ValueError(
+                f"frame must have {FRAME_FIELDS} fields "
+                f"[front, left, right, back, touch], got {len(frame)}"
+            )
         touch = 1.0 if float(frame[-1]) >= 0.5 else 0.0
         self._window.append(touch)
         touches = sum(self._window)
