@@ -1,8 +1,9 @@
-"""机器人仿真核心 v6：贪心最近邻巡逻路线与 PLAN 指令。
+"""机器人仿真核心 v7：HOME 回到起点与 STEP 单步驱动。
 
-嵌入式方向（A）每日提交版本 2026-11-17。
-在 v5 BFS 的基础上新增 _build_patrol_route：依次访问全部可达巡检点
-并返回起点；PLAN 触发自动巡检（自动行走逻辑下一版本补充）。
+嵌入式方向（A）每日提交版本 2026-11-18。
+在 v6 规划的基础上补齐自动行走：_auto_step 沿路径逐格推进，
+HOME 规划返程，STEP 供服务端定时器与测试逐步驱动。
+异常检测采样口在下一版本接入。
 """
 
 import datetime as _dt
@@ -60,7 +61,7 @@ class Simulator:
         self._reset_robot()
 
     def handle_command(self, cmd, param=None):
-        """处理一条指令（当前支持 START/STOP/RESET/MOVE/PLAN）。"""
+        """处理一条指令（当前支持 START/STOP/RESET/MOVE/PLAN/HOME/STEP）。"""
         cmd = (cmd or "").upper()
         handlers = {
             "START": self._cmd_start,
@@ -68,6 +69,8 @@ class Simulator:
             "RESET": self._cmd_reset,
             "MOVE": self._cmd_move,
             "PLAN": self._cmd_plan,
+            "HOME": self._cmd_home,
+            "STEP": self._cmd_step,
         }
         handler = handlers.get(cmd)
         if handler is None:
@@ -254,6 +257,64 @@ class Simulator:
         self._log = (f"auto patrol started: {len(route)} steps, "
                      f"{len(self.world.patrol_points)} checkpoints")
         return CommandResult(True, self._log)
+
+    def _cmd_home(self, _param):
+        """HOME：规划从当前位置返回起点的路径并自动行走。"""
+        if self._auto_active:
+            self._log = "home rejected: auto route already running"
+            return CommandResult(False, self._log)
+        if self._position == self.world.robot_start:
+            self._log = "already at start"
+            return CommandResult(True, self._log)
+        path = self._bfs_path(self._position, self.world.robot_start)
+        if path is None:
+            self._log = "home failed: no path to start"
+            return CommandResult(False, self._log)
+        self._auto_route = path
+        self._auto_cursor = 0
+        self._auto_active = True
+        self._auto_purpose = "return to start"
+        self._state = RUNNING
+        self._log = f"returning to start: {len(path)} steps"
+        return CommandResult(True, self._log)
+
+    def _cmd_step(self, _param):
+        """STEP：自动巡检推进一步（服务端定时器与测试用它驱动）。"""
+        return self._auto_step()
+
+    def auto_step(self):
+        """供 api 层定时循环调用：自动巡检激活时推进一步。"""
+        return self._auto_step()
+
+    def _auto_step(self):
+        if not self._auto_active:
+            self._log = "auto step rejected: no active route"
+            return CommandResult(False, self._log)
+        if self._state == PAUSED:
+            self._log = "auto step skipped: paused"
+            return CommandResult(False, self._log)
+        if self._auto_cursor >= len(self._auto_route):
+            self._finish_auto()
+            return CommandResult(True, self._log)
+        target = self._auto_route[self._auto_cursor]
+        if not self.world.is_traversable(target):
+            # 规划后地图不应变化，此分支为防御：中止自动巡检
+            self._auto_active = False
+            self._state = COLLISION
+            self._log = f"auto patrol aborted: ({target[0]},{target[1]}) blocked"
+            return CommandResult(False, self._log)
+        self._auto_cursor += 1
+        self._position = target
+        self._state = RUNNING
+        self._log = self._apply_patrol(target)
+        if self._auto_cursor >= len(self._auto_route):
+            self._finish_auto()
+        return CommandResult(True, self._log)
+
+    def _finish_auto(self):
+        self._auto_active = False
+        self._state = IDLE
+        self._log = f"{self._auto_purpose} complete; {self._log}"
 
     def _cmd_move(self, param):
         if self._state == PAUSED:
