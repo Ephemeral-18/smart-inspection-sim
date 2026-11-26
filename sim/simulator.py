@@ -1,8 +1,8 @@
-"""机器人仿真核心 v2：MOVE 前进/后退与碰撞拒绝。
+"""机器人仿真核心 v3：原地转向与四方向射线测距传感器。
 
-嵌入式方向（A）每日提交版本 2026-11-13。
-在 v1 状态机骨架上补充平移指令：目标格越界或为障碍时拒绝移动，
-位置不变并置 COLLISION。转向与传感器、巡检逻辑在后续版本补充。
+嵌入式方向（A）每日提交版本 2026-11-14。
+在 v2 平移与碰撞的基础上补充 left/right 原地转向 90°，
+并用 _ray 沿朝向逐步探测最近障碍/边界，替换占位传感器。
 """
 
 from .world import ROBOT_INITIAL_HEADING, WorldMap
@@ -119,16 +119,29 @@ class Simulator:
             self._detector.reset()
 
     def _sensors(self):
-        # 占位实现：射线测距在下一版本补充
+        front = self._ray(self._heading)
         return {
-            "front": 10.0,
-            "left": 10.0,
-            "right": 10.0,
-            "back": 10.0,
-            "touch": False,
+            "front": front,
+            "left": self._ray((self._heading + 270) % 360),
+            "right": self._ray((self._heading + 90) % 360),
+            "back": self._ray((self._heading + 180) % 360),
+            "touch": front <= 1.0,
             "anomaly_prob": self._anomaly_prob,
             "anomaly_label": self._anomaly_label,
         }
+
+    def _ray(self, heading):
+        """沿 heading 方向射线测距：到最近障碍/边界的格数，上限 _SENSOR_MAX。"""
+        dx, dy = _HEADING_VECTORS[heading]
+        x, y = self._position
+        distance = 0
+        while distance < _SENSOR_MAX:
+            x += dx
+            y += dy
+            distance += 1
+            if not self.world.is_traversable((x, y)):
+                return float(distance)
+        return float(_SENSOR_MAX)
 
     def _cmd_start(self, _param):
         self._state = RUNNING
@@ -151,6 +164,13 @@ class Simulator:
             return CommandResult(False, self._log)
 
         direction = str(param.get("dir", "")).lower()
+
+        if direction in ("left", "right"):
+            delta = -90 if direction == "left" else 90
+            self._heading = (self._heading + delta) % 360
+            self._state = RUNNING
+            self._log = f"turn {direction}, heading {self._heading}"
+            return CommandResult(True, self._log)
 
         if direction in ("forward", "back"):
             dx, dy = _HEADING_VECTORS[self._heading]
