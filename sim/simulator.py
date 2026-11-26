@@ -1,11 +1,12 @@
-"""机器人仿真核心 v4：巡检轮次判定（离开起点后再返回记一轮）。
+"""机器人仿真核心 v5：BFS 最短路搜索。
 
-嵌入式方向（A）每日提交版本 2026-11-15。
-在 v3 转向与传感器的基础上，把有效平移接入 _apply_patrol：
-落到巡检点打卡；离开起点后再有效返回即完成一轮并记时间戳。
+嵌入式方向（A）每日提交版本 2026-11-16。
+在 v4 巡检轮次的基础上新增 _bfs_path：返回 src（不含）到 dst（含）
+的格序列，不可达返回 None，作为自动巡检的底层搜索。
 """
 
 import datetime as _dt
+from collections import deque
 
 from .world import ROBOT_INITIAL_HEADING, WorldMap
 
@@ -144,6 +145,28 @@ class Simulator:
             if not self.world.is_traversable((x, y)):
                 return float(distance)
         return float(_SENSOR_MAX)
+
+    def _bfs_path(self, src, dst):
+        """BFS 最短路：返回 src（不含）到 dst（含）的格序列，不可达返回 None。"""
+        if src == dst:
+            return []
+        queue = deque([src])
+        parent = {src: None}
+        while queue:
+            current = queue.popleft()
+            for dx, dy in _HEADING_VECTORS.values():
+                nxt = (current[0] + dx, current[1] + dy)
+                if nxt in parent or not self.world.is_traversable(nxt):
+                    continue
+                parent[nxt] = current
+                if nxt == dst:
+                    path = [nxt]
+                    while parent[path[-1]] is not None:
+                        path.append(parent[path[-1]])
+                    path.reverse()
+                    return path
+                queue.append(nxt)
+        return None
 
     def _apply_patrol(self, position):
         """按一次有效平移的结果更新巡检进度，返回本步日志文案。
